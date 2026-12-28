@@ -1,0 +1,621 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+  }
+}
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECOCITY | Open World</title>
+
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #101820;
+  font-family: Arial, sans-serif;
+  color: white;
+}
+canvas { display: block; }
+
+#hud {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  display: flex;
+  gap: 12px;
+  z-index: 5;
+}
+.stat {
+  background: rgba(12,18,25,.88);
+  border: 1px solid #46535f;
+  border-radius: 10px;
+  padding: 12px 18px;
+  font-size: 14px;
+}
+.money { color: #66e6a0; font-size: 20px; font-weight: bold; }
+
+#help {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  background: rgba(12,18,25,.88);
+  padding: 13px 17px;
+  border-radius: 10px;
+  color: #ddd;
+  font-size: 13px;
+  line-height: 1.8;
+  z-index: 5;
+}
+
+#prompt {
+  position: fixed;
+  bottom: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10,15,20,.9);
+  padding: 13px 24px;
+  border-radius: 10px;
+  display: none;
+  z-index: 6;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+#panel {
+  display: none;
+  position: fixed;
+  width: min(390px, 90vw);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  z-index: 10;
+  background: #17232d;
+  border: 1px solid #536574;
+  border-radius: 15px;
+  padding: 25px;
+  box-shadow: 0 15px 70px #0009;
+}
+#panel h2 { margin-top: 0; }
+#panel p { color: #c1cbd2; line-height: 1.5; }
+#panel button {
+  background: #5bdb9b;
+  color: #10251b;
+  border: 0;
+  border-radius: 8px;
+  padding: 11px 16px;
+  font-weight: bold;
+  cursor: pointer;
+  margin: 5px 5px 5px 0;
+}
+#panel button.close { background: #45545e; color: white; }
+
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #101820;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 18px;
+}
+#loading small { color: #9aabb8; }
+</style>
+</head>
+
+<body>
+
+<div id="loading">
+  <div>
+    <h1>ECOCITY</h1>
+    <p>Building your world...</p>
+    <small id="loadStatus">Loading 3D environment</small>
+  </div>
+</div>
+
+<div id="hud">
+  <div class="stat">
+    WALLET<br>
+    <span class="money" id="money">$500</span>
+  </div>
+  <div class="stat">
+    DAY<br>
+    <strong>01</strong>
+  </div>
+</div>
+
+<div id="help">
+  <b>CONTROLS</b><br>
+  W A S D — Move<br>
+  SHIFT — Run<br>
+  E — Interact<br>
+  Mouse — Look around
+</div>
+
+<div id="prompt">Press E to interact</div>
+
+<div id="panel">
+  <h2 id="panelTitle">Building</h2>
+  <p id="panelText">Welcome.</p>
+  <div id="panelActions"></div>
+  <button class="close" onclick="closePanel()">Close</button>
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+import { GLTFLoader } from
+'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91b7d2);
+scene.fog = new THREE.Fog(0x91b7d2, 35, 130);
+
+const camera = new THREE.PerspectiveCamera(
+  65, innerWidth / innerHeight, 0.1, 300
+);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x617080,2));
+
+const sun = new THREE.DirectionalLight(0xffffff,3);
+sun.position.set(-20,35,15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+scene.add(sun);
+
+// Ground
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(180,180),
+  new THREE.MeshStandardMaterial({color:0x6d9270})
+);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Roads
+function road(x,z,w,d) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w,.12,d),
+    new THREE.MeshStandardMaterial({color:0x303940})
+  );
+  mesh.position.set(x,.06,z);
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+road(0,0,110,12);
+road(0,0,12,110);
+
+// Road markings
+for(let i=-48;i<50;i+=8) {
+  const line = new THREE.Mesh(
+    new THREE.BoxGeometry(3,.04,.16),
+    new THREE.MeshBasicMaterial({color:0xe8e3b8})
+  );
+  line.position.set(i,.14,0);
+  scene.add(line);
+}
+
+// Buildings
+const buildings = [];
+
+function building(name,x,z,w,h,d,color) {
+  const group = new THREE.Group();
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness:.8
+    })
+  );
+  body.position.y = h/2;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Windows
+  for(let y=2;y<h-1;y+=2.5) {
+    for(let xx=-w/2+1;xx<w/2-.5;xx+=2) {
+      const windowMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(.85,1.1,.06),
+        new THREE.MeshStandardMaterial({
+          color:0x8ac8d8,
+          emissive:0x19343d
+        })
+      );
+      windowMesh.position.set(xx,y,d/2+.04);
+      group.add(windowMesh);
+    }
+  }
+
+  // Entrance
+  const door = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5,2.3,.12),
+    new THREE.MeshStandardMaterial({color:0x253b46})
+  );
+  door.position.set(0,1.15,d/2+.08);
+  group.add(door);
+
+  // Sign
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(w*.8,.7,.15),
+    new THREE.MeshStandardMaterial({
+      color:0x152630,
+      emissive:color,
+      emissiveIntensity:.15
+    })
+  );
+  sign.position.set(0,h-1,d/2+.12);
+  group.add(sign);
+
+  group.position.set(x,0,z);
+  scene.add(group);
+
+  buildings.push({
+    name,x,z,group,
+    radius:Math.max(w,d)/2+4
+  });
+}
+
+building("BANK", -19, -17, 13, 12, 10, 0x287c82);
+building("SHOP", 19, -17, 13, 9, 10, 0xb66c46);
+building("CAREER CENTER", -19, 17, 13, 11, 10, 0x526b9e);
+building("MARKETPLACE", 19, 17, 13, 8, 10, 0x987e43);
+building("UNDERGROUND", 0, 34, 14, 7, 10, 0x504b63);
+
+// Trees
+for(let i=0;i<35;i++) {
+  const x=(Math.random()-.5)*100;
+  const z=(Math.random()-.5)*100;
+  if(Math.abs(x)<13 || Math.abs(z)<8) continue;
+
+  const trunk=new THREE.Mesh(
+    new THREE.CylinderGeometry(.2,.3,2),
+    new THREE.MeshStandardMaterial({color:0x65452c})
+  );
+  trunk.position.set(x,1,z);
+  scene.add(trunk);
+
+  const leaves=new THREE.Mesh(
+    new THREE.SphereGeometry(1.5,12,10),
+    new THREE.MeshStandardMaterial({color:0x397b4a})
+  );
+  leaves.position.set(x,3,z);
+  leaves.castShadow=true;
+  scene.add(leaves);
+}
+
+// Character
+let player = new THREE.Group();
+scene.add(player);
+player.position.set(0,0,4);
+
+let mixer = null;
+let actions = {};
+let activeAction = null;
+let characterReady = false;
+
+function fallbackCharacter() {
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(.38,.8,5,10),
+    new THREE.MeshStandardMaterial({color:0x326cbb})
+  );
+  body.position.y=1.15;
+  player.add(body);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(.3,16,16),
+    new THREE.MeshStandardMaterial({color:0xd7a17d})
+  );
+  head.position.y=1.95;
+  player.add(head);
+
+  const legs=[];
+  for(let side of [-1,1]) {
+    const leg=new THREE.Mesh(
+      new THREE.BoxGeometry(.22,.8,.25),
+      new THREE.MeshStandardMaterial({color:0x26364b})
+    );
+    leg.position.set(side*.2,.4,0);
+    player.add(leg);
+    legs.push(leg);
+  }
+  player.userData.legs=legs;
+  characterReady=true;
+}
+
+const loader = new GLTFLoader();
+
+document.getElementById('loadStatus').textContent =
+'Loading animated character...';
+
+loader.load(
+  'https://threejs.org/examples/models/gltf/Soldier.glb',
+  (gltf)=>{
+    const model=gltf.scene;
+    model.scale.setScalar(1);
+    model.traverse(o=>{
+      if(o.isMesh) {
+        o.castShadow=true;
+        o.receiveShadow=true;
+      }
+    });
+    player.add(model);
+
+    mixer=new THREE.AnimationMixer(model);
+    for(const clip of gltf.animations) {
+      actions[clip.name]=mixer.clipAction(clip);
+    }
+    characterReady=true;
+    playAnimation('Idle');
+    document.getElementById('loadStatus').textContent =
+    'Character ready!';
+  },
+  undefined,
+  ()=>{
+    fallbackCharacter();
+    document.getElementById('loadStatus').textContent =
+    'Using backup character';
+  }
+);
+
+function playAnimation(name) {
+  if(!mixer || !actions[name]) return;
+  const next=actions[name];
+  if(activeAction===next) return;
+  if(activeAction) activeAction.fadeOut(.2);
+  next.reset().fadeIn(.2).play();
+  activeAction=next;
+}
+
+// Controls
+const keys={};
+let yaw=0;
+let currentBuilding=null;
+let wallet=500;
+let panelOpen=false;
+
+addEventListener('keydown',e=>{
+  keys[e.key.toLowerCase()]=true;
+
+  if(e.key.toLowerCase()==='e') interact();
+  if(e.key==='Escape') closePanel();
+});
+
+addEventListener('keyup',e=>{
+  keys[e.key.toLowerCase()]=false;
+});
+
+// Mouse look
+let dragging=false,lastX=0;
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+  dragging=true;
+  lastX=e.clientX;
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointerup',()=>dragging=false);
+renderer.domElement.addEventListener('pointermove',e=>{
+  if(!dragging || panelOpen) return;
+  yaw-=(e.clientX-lastX)*.006;
+  lastX=e.clientX;
+});
+
+function updateHUD() {
+  document.getElementById('money').textContent =
+  '$'+wallet.toLocaleString();
+}
+
+function showPanel(title,text,buttons=[]) {
+  panelOpen=true;
+  document.getElementById('panelTitle').textContent=title;
+  document.getElementById('panelText').textContent=text;
+  const area=document.getElementById('panelActions');
+  area.innerHTML='';
+  buttons.forEach(b=>{
+    const btn=document.createElement('button');
+    btn.textContent=b.label;
+    btn.onclick=b.action;
+    area.appendChild(btn);
+  });
+  document.getElementById('panel').style.display='block';
+}
+
+function closePanel() {
+  panelOpen=false;
+  document.getElementById('panel').style.display='none';
+}
+
+window.closePanel=closePanel;
+
+function interact() {
+  if(panelOpen) return;
+  if(!currentBuilding) return;
+
+  const name=currentBuilding.name;
+
+  if(name==='BANK') {
+    showPanel('THE BANK',
+      'Manage your money. Your current wallet balance is $'+wallet+'.',
+      [
+        {label:'Deposit $100',action:()=>{
+          if(wallet>=100) {
+            wallet-=100;
+            updateHUD();
+            closePanel();
+          }
+        }},
+        {label:'Withdraw $100',action:()=>{
+          wallet+=100;
+          updateHUD();
+          closePanel();
+        }}
+      ]);
+  }
+
+  if(name==='SHOP') {
+    showPanel('CITY SHOP',
+      'Welcome! Choose something to purchase.',
+      [
+        {label:'Buy sneakers — $80',action:()=>{
+          if(wallet>=80) wallet-=80;
+          updateHUD(); closePanel();
+        }},
+        {label:'Buy jacket — $120',action:()=>{
+          if(wallet>=120) wallet-=120;
+          updateHUD(); closePanel();
+        }}
+      ]);
+  }
+
+  if(name==='CAREER CENTER') {
+    showPanel('CAREER CENTER',
+      'Find work and earn your first paycheck.',
+      [
+        {label:'Take delivery job +$120',action:()=>{
+          wallet+=120;
+          updateHUD(); closePanel();
+        }},
+        {label:'Take office job +$200',action:()=>{
+          wallet+=200;
+          updateHUD(); closePanel();
+        }}
+      ]);
+  }
+
+  if(name==='MARKETPLACE') {
+    showPanel('MARKETPLACE',
+      'Buy a small business opportunity.',
+      [
+        {label:'Buy business — $250',action:()=>{
+          if(wallet>=250) wallet-=250;
+          updateHUD(); closePanel();
+        }}
+      ]);
+  }
+
+  if(name==='UNDERGROUND') {
+    showPanel('THE UNDERGROUND',
+      'A risky fictional challenge. Pay $50 to enter. You might earn a reward, or lose the fee.',
+      [
+        {label:'Enter challenge — $50',action:()=>{
+          if(wallet>=50) {
+            wallet-=50;
+            if(Math.random()>.45) wallet+=150;
+            updateHUD();
+          }
+          closePanel();
+        }}
+      ]);
+  }
+}
+
+// Camera and movement
+const clock=new THREE.Clock();
+const cameraOffset=new THREE.Vector3(0,5,9);
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),.05);
+
+  if(mixer) mixer.update(dt);
+
+  let moving=false;
+  let speed=keys['shift']?9:5;
+
+  if(!panelOpen && characterReady) {
+    const forward=new THREE.Vector3(
+      -Math.sin(yaw),0,-Math.cos(yaw)
+    );
+    const right=new THREE.Vector3(
+      Math.cos(yaw),0,-Math.sin(yaw)
+    );
+
+    const move=new THREE.Vector3();
+
+    if(keys['w']) move.add(forward);
+    if(keys['s']) move.sub(forward);
+    if(keys['d']) move.add(right);
+    if(keys['a']) move.sub(right);
+
+    if(move.lengthSq()>0) {
+      moving=true;
+      move.normalize();
+      player.position.addScaledVector(move,speed*dt);
+      player.rotation.y=Math.atan2(move.x,move.z);
+    }
+  }
+
+  if(mixer) {
+    if(moving) playAnimation(keys['shift']?'Run':'Walk');
+    else playAnimation('Idle');
+  }
+
+  if(player.userData.legs) {
+    player.userData.legs.forEach((leg,i)=>{
+      leg.rotation.x=moving?
+      Math.sin(clock.elapsedTime*9+i*Math.PI)*.65:0;
+    });
+  }
+
+  const offset=cameraOffset.clone();
+  offset.applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+  const target=player.position.clone().add(new THREE.Vector3(0,2,0));
+  camera.position.lerp(target.clone().add(offset),.09);
+  camera.lookAt(target);
+
+  currentBuilding=null;
+  let closest=Infinity;
+
+  for(const b of buildings) {
+    const dist=player.position.distanceTo(
+      new THREE.Vector3(b.x,0,b.z)
+    );
+    if(dist<closest && dist<10) {
+      closest=dist;
+      currentBuilding=b;
+    }
+  }
+
+  const prompt=document.getElementById('prompt');
+  prompt.style.display=currentBuilding && !panelOpen?'block':'none';
+  if(currentBuilding) prompt.textContent='Press E to enter '+currentBuilding.name;
+
+  player.position.x=THREE.MathUtils.clamp(player.position.x,-53,53);
+  player.position.z=THREE.MathUtils.clamp(player.position.z,-53,53);
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+setTimeout(()=>{
+  document.getElementById('loading').style.display='none';
+},1800);
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
